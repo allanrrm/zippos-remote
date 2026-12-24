@@ -1,0 +1,83 @@
+# ============================================================================
+# ZIPPOS Remote — Workflow GitHub Actions (Build White-Label Windows x64)
+#
+# Como usar:
+#   1. Faça um fork de https://github.com/rustdesk/rustdesk
+#   2. Copie a pasta `client-custom/` para a raiz do seu fork
+#   3. Copie este arquivo para `.github/workflows/build-zippos-client.yml` no fork
+#   4. Em Settings -> Secrets and variables -> Actions, crie os secrets:
+#        - RENDEZVOUS_SERVER = 5.196.121.26
+#        - RS_PUB_KEY        = <conteúdo do data/server/id_ed25519.pub da VPS>
+#        - API_SERVER        = http://5.196.121.26:21114
+#   5. Vá na aba Actions -> "Build ZIPPOS Remote (Windows x64)" -> Run workflow
+# ============================================================================
+
+name: Build ZIPPOS Remote (Windows x64)
+
+on:
+  workflow_dispatch:
+    inputs:
+      rustdesk_ref:
+        description: "Tag/branch do RustDesk (ex.: 1.3.8 ou master)"
+        required: false
+        default: "master"
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    env:
+      RENDEZVOUS_SERVER: ${{ secrets.RENDEZVOUS_SERVER }}
+      RS_PUB_KEY: ${{ secrets.RS_PUB_KEY }}
+      API_SERVER: ${{ secrets.API_SERVER }}
+
+    steps:
+      - name: Checkout repositório
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Validar Secrets obrigatórios
+        shell: pwsh
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:RENDEZVOUS_SERVER)) { throw "Secret RENDEZVOUS_SERVER não configurado." }
+          if ([string]::IsNullOrWhiteSpace($env:RS_PUB_KEY))        { throw "Secret RS_PUB_KEY não configurado." }
+          if ([string]::IsNullOrWhiteSpace($env:API_SERVER))        { $env:API_SERVER = "http://$($env:RENDEZVOUS_SERVER):21114" }
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Aplicar Branding Oficial ZIPPOS (Cores, Logo, Nome e Servidor)
+        shell: pwsh
+        run: |
+          python client-custom/apply-zippos-branding.py `
+            --rustdesk-dir . `
+            --server "$env:RENDEZVOUS_SERVER" `
+            --key "$env:RS_PUB_KEY" `
+            --api "$env:API_SERVER"
+
+      - name: Setup Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: "stable"
+          cache: true
+
+      - name: Instalar dependências vcpkg / build (Windows)
+        shell: pwsh
+        run: |
+          python build.py --flutter --portable
+        continue-on-error: false
+
+      - name: Publicar Artifact ZIPPOS-Remote-Windows-x64
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZIPPOS-Remote-Windows-x64
+          path: |
+            flutter/build/windows/x64/runner/Release/*.exe
+            target/release/*.exe
+            *.exe
+          if-no-files-found: warn

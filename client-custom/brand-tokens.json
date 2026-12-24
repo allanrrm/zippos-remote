@@ -1,0 +1,30 @@
+{
+  "brand": {
+    "name": "ZIPPOS Remote",
+    "shortName": "ZIPPOS",
+    "company": "ZIPPOS | Tecnologia e automação para padarias",
+    "website": "https://zippos.com.br",
+    "appId": "br.com.zippos.remote",
+    "executableName": "zippos-remote"
+  },
+  "colors": {
+    "navy": "#0A1F30",
+    "navyAlt": "#112033",
+    "slate": "#2C3E50",
+    "orange": "#EF8123",
+    "orangeDeep": "#D86A12",
+    "sky": "#69BEEA",
+    "paper": "#F8F8FA",
+    "white": "#FDFDFD",
+    "graphite": "#101820",
+    "textOnDark": "#C4CBD1",
+    "muted": "#4A4A4A"
+  },
+  "typography": {
+    "fontFamily": "Saira"
+  },
+  "server": {
+    "rendezvousServer": "5.196.121.26",
+    "apiServer": "http://5.196.121.26:21114"
+  }
+}
