@@ -69,9 +69,24 @@ def patch_server_config(repo: Path, server: str, pub_key: str, api_url: str) -> 
         "Credenciais do servidor e APP_NAME em config.rs",
     )
 
-    # Embute API_SERVER padrão no cliente Rust quando presente
+    # Embute API_SERVER padrão e desativa o aviso de servidor público no cliente Rust
+    common_rs = repo / "src" / "common.rs"
+    patch_file(
+        common_rs,
+        [
+            (
+                r'https://admin\.rustdesk\.com',
+                api_url,
+            ),
+            (
+                r'pub fn using_public_server\(\) -> bool \{\s*crate::get_custom_rendezvous_server\(get_option\("custom-rendezvous-server"\)\)\.is_empty\(\)\s*\}',
+                'pub fn using_public_server() -> bool {\n    false\n}',
+            ),
+        ],
+        f"API Server padrão ({api_url}) e remoção do aviso de servidor público",
+    )
+
     for rel in [
-        Path("src/common.rs"),
         Path("src/ui_interface.rs"),
         Path("libs/hbb_common/src/config.rs"),
     ]:
