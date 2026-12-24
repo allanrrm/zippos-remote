@@ -1,24 +1,26 @@
 #!/usr/bin/env python3
 """
-ZIPPOS Remote — Patcher White-Label para o código-fonte do RustDesk (Nível 3).
+ZIPPOS Remote — Patcher White-Label Completo para RustDesk 1.5.5 (Nível 3).
 
-Aplica automaticamente em um clone/fork do repositório `rustdesk/rustdesk`:
-  1. Servidor padrão embutido (RENDEZVOUS_SERVERS, RS_PUB_KEY, API_SERVER)
-  2. Identidade visual oficial ZIPPOS (#0A1F30 Navy + #EF8123 Orange + #69BEEA Sky)
-  3. Nome do produto "ZIPPOS Remote" e empresa "ZIPPOS"
-  4. Ícones oficiais da ZIPPOS (assets/zippos-favicon.ico, zippos-icon.svg, zippos-white.png)
-  5. Ajustes de UX inspirados no AnyDesk (conexão direta limpa e pronta para suporte)
+Suporta dois perfis (`--mode`):
+  - `tech`   : ZIPPOS Remote Técnico (interface completa + painel/address book)
+  - `client` : ZIPPOS Suporte Cliente (modo QuickSupport estilo AnyDesk:
+               somente recebimento / incoming-only, sem configurações de rede,
+               janela compacta focada em Logo ZIPPOS + ID + Senha + Copiar WhatsApp)
 
-Uso:
-  python apply-zippos-branding.py \\
-    --rustdesk-dir /caminho/para/rustdesk \\
-    --server 5.196.121.26 \\
-    --key "SUA_CHAVE_PUBLICA" \\
-    --api "http://5.196.121.26:21114"
+Personalizações aplicadas em ambos os perfis:
+  1. Servidor padrão embutido (RENDEZVOUS_SERVERS, RS_PUB_KEY, API_SERVER) e remoção
+     do aviso de servidor público (`using_public_server() -> false`)
+  2. Tema escuro Navy oficial ZIPPOS (#0A1F30 / #112033) como padrão de fábrica,
+     botões Laranja (#EF8123) e detalhes Sky (#69BEEA)
+  3. Logo oficial ZIPPOS (`zippos-white.png`) + cabeçalho "Suporte Técnico ZIPPOS"
+     na barra lateral
+  4. Botão 1-clique "Copiar ID + Senha" formatado para colar direto no WhatsApp
+  5. Links e referências externas redirecionados para https://zippos.com.br
+  6. Ícones oficiais ZIPPOS (.ico / .svg / .png)
 """
 
 import argparse
-import os
 import re
 import shutil
 from pathlib import Path
@@ -33,10 +35,10 @@ ZIPPOS_ORANGE_DEEP = "0xFFD86A12"
 ZIPPOS_SKY = "0xFF69BEEA"
 
 
-def patch_file(path: Path, replacers: list[tuple[str, str]], description: str) -> None:
+def patch_file(path: Path, replacers: list[tuple[str, str]], description: str) -> bool:
     if not path.exists():
         print(f"[SKIP] Não encontrado: {path}")
-        return
+        return False
     original = path.read_text(encoding="utf-8", errors="ignore")
     updated = original
     for pattern, replacement in replacers:
@@ -44,11 +46,12 @@ def patch_file(path: Path, replacers: list[tuple[str, str]], description: str) -
     if updated != original:
         path.write_text(updated, encoding="utf-8")
         print(f"[OK] {description}: {path}")
-    else:
-        print(f"[INFO] Nenhuma alteração necessária em {path}")
+        return True
+    print(f"[INFO] Nenhuma alteração necessária em {path}")
+    return False
 
 
-def patch_server_config(repo: Path, server: str, pub_key: str, api_url: str) -> None:
+def patch_server_config(repo: Path, server: str, pub_key: str, api_url: str, app_name: str) -> None:
     config_rs = repo / "libs" / "hbb_common" / "src" / "config.rs"
     patch_file(
         config_rs,
@@ -63,21 +66,17 @@ def patch_server_config(repo: Path, server: str, pub_key: str, api_url: str) -> 
             ),
             (
                 r'pub const APP_NAME: &str = "[^"]*";',
-                'pub const APP_NAME: &str = "ZIPPOS Remote";',
+                f'pub const APP_NAME: &str = "{app_name}";',
             ),
         ],
-        "Credenciais do servidor e APP_NAME em config.rs",
+        f"Credenciais do servidor e APP_NAME ({app_name}) em config.rs",
     )
 
-    # Embute API_SERVER padrão e desativa o aviso de servidor público no cliente Rust
     common_rs = repo / "src" / "common.rs"
     patch_file(
         common_rs,
         [
-            (
-                r'https://admin\.rustdesk\.com',
-                api_url,
-            ),
+            (r'https://admin\.rustdesk\.com', api_url),
             (
                 r'pub fn using_public_server\(\) -> bool \{\s*crate::get_custom_rendezvous_server\(get_option\("custom-rendezvous-server"\)\)\.is_empty\(\)\s*\}',
                 'pub fn using_public_server() -> bool {\n    false\n}',
@@ -86,71 +85,213 @@ def patch_server_config(repo: Path, server: str, pub_key: str, api_url: str) -> 
         f"API Server padrão ({api_url}) e remoção do aviso de servidor público",
     )
 
-    for rel in [
-        Path("src/ui_interface.rs"),
-        Path("libs/hbb_common/src/config.rs"),
-    ]:
-        p = repo / rel
-        if p.exists():
-            patch_file(
-                p,
-                [
-                    (
-                        r'https://admin\.rustdesk\.com',
-                        api_url,
-                    ),
-                ],
-                f"API Server padrão ({api_url})",
-            )
+
+def patch_client_only_mode(repo: Path) -> None:
+    """Ativa modo QuickSupport (incoming-only + sem configurações/conta) para o executável Cliente."""
+    flutter_ffi = repo / "src" / "flutter_ffi.rs"
+    patch_file(
+        flutter_ffi,
+        [
+            (
+                r'pub fn is_incoming_only\(\) -> SyncReturn<bool> \{\s*SyncReturn\(config::is_incoming_only\(\)\)\s*\}',
+                'pub fn is_incoming_only() -> SyncReturn<bool> {\n    SyncReturn(true)\n}',
+            ),
+            (
+                r'pub fn is_disable_settings\(\) -> SyncReturn<bool> \{\s*SyncReturn\(config::is_disable_settings\(\)\)\s*\}',
+                'pub fn is_disable_settings() -> SyncReturn<bool> {\n    SyncReturn(true)\n}',
+            ),
+            (
+                r'pub fn is_disable_ab\(\) -> SyncReturn<bool> \{\s*SyncReturn\(config::is_disable_ab\(\)\)\s*\}',
+                'pub fn is_disable_ab() -> SyncReturn<bool> {\n    SyncReturn(true)\n}',
+            ),
+            (
+                r'pub fn is_disable_account\(\) -> SyncReturn<bool> \{\s*SyncReturn\(config::is_disable_account\(\)\)\s*\}',
+                'pub fn is_disable_account() -> SyncReturn<bool> {\n    SyncReturn(true)\n}',
+            ),
+        ],
+        "Modo Cliente Só Suporte (incoming-only + bloqueio de configurações) em flutter_ffi.rs",
+    )
+
+    ui_rs = repo / "src" / "ui.rs"
+    patch_file(
+        ui_rs,
+        [
+            (
+                r'fn is_incoming_only\(&self\) -> bool \{\s*hbb_common::config::is_incoming_only\(\)\s*\}',
+                'fn is_incoming_only(&self) -> bool {\n        true\n    }',
+            ),
+            (
+                r'pub fn is_disable_settings\(&self\) -> bool \{\s*hbb_common::config::is_disable_settings\(\)\s*\}',
+                'pub fn is_disable_settings(&self) -> bool {\n        true\n    }',
+            ),
+            (
+                r'pub fn is_disable_account\(&self\) -> bool \{\s*hbb_common::config::is_disable_account\(\)\s*\}',
+                'pub fn is_disable_account(&self) -> bool {\n        true\n    }',
+            ),
+            (
+                r'pub fn is_disable_ab\(&self\) -> bool \{\s*hbb_common::config::is_disable_ab\(\)\s*\}',
+                'pub fn is_disable_ab(&self) -> bool {\n        true\n    }',
+            ),
+        ],
+        "Modo Cliente Só Suporte em ui.rs",
+    )
 
 
-def patch_flutter_theme(repo: Path) -> None:
-    """Aplica paleta oficial ZIPPOS (Navy #0A1F30 + Orange #EF8123) no tema Flutter."""
+def patch_flutter_theme_and_links(repo: Path, app_name: str) -> None:
+    """Aplica paleta ZIPPOS, tema escuro Navy como padrão e links zippos.com.br."""
     flutter_lib = repo / "flutter" / "lib"
-    if not flutter_lib.exists():
-        print("[SKIP] Pasta flutter/lib não encontrada.")
+    common_dart = flutter_lib / "common.dart"
+
+    patch_file(
+        common_dart,
+        [
+            # Laranja ZIPPOS para botões e acentos
+            (r'Color\(0xFF0071FF\)', f'Color({ZIPPOS_ORANGE})'),
+            (r'Color\(0x770071FF\)', 'Color(0x77EF8123)'),
+            (r'Color\(0xAA0071FF\)', 'Color(0xAAEF8123)'),
+            (r'Color\(0xFF024EFF\)', f'Color({ZIPPOS_ORANGE_DEEP})'),
+            (r'Color\(0xFF1F77F1\)', f'Color({ZIPPOS_ORANGE})'),
+            (r'primary:\s*Colors\.blue', f'primary: Color({ZIPPOS_NAVY})'),
+            # Fundos escuros -> Navy ZIPPOS (#0A1F30 / #112033)
+            (r'Color\(0xFF1A1B1E\)', f'Color({ZIPPOS_NAVY})'),
+            (r'Color\(0xFF212226\)', f'Color({ZIPPOS_NAVY_ALT})'),
+            (r'Color\(0xFF121212\)', f'Color({ZIPPOS_NAVY})'),
+            (r'Color\(0xFF1D1D1D\)', f'Color({ZIPPOS_NAVY})'),
+            (r'Color\(0xFF2B2B2B\)', f'Color({ZIPPOS_NAVY_ALT})'),
+            # Tema escuro Navy como padrão na primeira abertura
+            (
+                r'default:\s*\n\s*return ThemeMode\.system;',
+                'default:\n        return ThemeMode.dark;',
+            ),
+            # Links RustDesk -> ZIPPOS
+            (r'https://rustdesk\.com/pricing', 'https://zippos.com.br'),
+            (r'https://rustdesk\.com/download', 'https://zippos.com.br'),
+            (r"Uri\.parse\('https://rustdesk\.com'\)", "Uri.parse('https://zippos.com.br')"),
+        ],
+        "Tema escuro Navy padrão, paleta ZIPPOS e links em common.dart",
+    )
+
+    conn_page = flutter_lib / "desktop" / "pages" / "connection_page.dart"
+    patch_file(
+        conn_page,
+        [
+            (r'https://rustdesk\.com/pricing', 'https://zippos.com.br'),
+            (r'https://rustdesk\.com', 'https://zippos.com.br'),
+        ],
+        "Links ZIPPOS em connection_page.dart",
+    )
+
+    main_dart = flutter_lib / "main.dart"
+    patch_file(
+        main_dart,
+        [
+            (r"title:\s*'RustDesk'", f"title: '{app_name}'"),
+            (r'title:\s*"RustDesk"', f'title: "{app_name}"'),
+        ],
+        f"Título {app_name} em main.dart",
+    )
+
+
+def patch_home_page_zippos_ui(repo: Path, mode: str) -> None:
+    """Injeta Logo oficial ZIPPOS + subtítulo + botão 'Copiar ID + Senha' na barra lateral."""
+    home_dart = repo / "flutter" / "lib" / "desktop" / "pages" / "desktop_home_page.dart"
+    if not home_dart.exists():
+        print(f"[SKIP] Não encontrado: {home_dart}")
         return
 
-    # Cores padrão usadas no tema do RustDesk Flutter (flutter/lib/common.dart)
-    color_replacements = [
-        # Azul padrão do RustDesk -> Laranja ZIPPOS (#EF8123) para destaque/CTA
-        (r'Color\(0xFF0071FF\)', f'Color({ZIPPOS_ORANGE})'),
-        (r'Color\(0x770071FF\)', 'Color(0x77EF8123)'),
-        (r'Color\(0xAA0071FF\)', 'Color(0xAAEF8123)'),
-        (r'Color\(0xFF024EFF\)', f'Color({ZIPPOS_ORANGE_DEEP})'),
-        (r'Color\(0xFF1F77F1\)', f'Color({ZIPPOS_ORANGE})'),
-        (r'primary:\s*Colors\.blue', f'primary: Color({ZIPPOS_NAVY})'),
-        # Fundos escuros -> Navy ZIPPOS (#0A1F30 / #112033)
-        (r'Color\(0xFF1A1B1E\)', f'Color({ZIPPOS_NAVY})'),
-        (r'Color\(0xFF212226\)', f'Color({ZIPPOS_NAVY_ALT})'),
-        (r'Color\(0xFF121212\)', f'Color({ZIPPOS_NAVY})'),
-    ]
+    subtitle = "Suporte Técnico ZIPPOS" if mode == "client" else "ZIPPOS Remote · Técnico"
 
-    for dart_file in [
-        flutter_lib / "common.dart",
-        flutter_lib / "consts.dart",
-        flutter_lib / "utils" / "theme.dart",
-        flutter_lib / "desktop" / "pages" / "desktop_home_page.dart",
-    ]:
-        patch_file(dart_file, color_replacements, "Paleta de cores ZIPPOS")
+    zippos_header_widget = f"""Container(
+        width: double.infinity,
+        margin: const EdgeInsets.fromLTRB(14, 14, 14, 4),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        decoration: BoxDecoration(
+          color: const Color({ZIPPOS_NAVY}),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: const Color({ZIPPOS_ORANGE}).withOpacity(0.55), width: 1),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Image.asset(
+              'assets/zippos-white.png',
+              height: 28,
+              fit: BoxFit.contain,
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '{subtitle}',
+              style: const TextStyle(
+                color: Color({ZIPPOS_SKY}),
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.4,
+              ),
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      )"""
 
-    # Título da janela e branding no Flutter
-    for dart_file in [
-        flutter_lib / "main.dart",
-        flutter_lib / "desktop" / "pages" / "desktop_home_page.dart",
-    ]:
-        patch_file(
-            dart_file,
-            [
-                (r"title:\s*'RustDesk'", "title: 'ZIPPOS Remote'"),
-                (r'title:\s*"RustDesk"', 'title: "ZIPPOS Remote"'),
-            ],
-            "Título da janela ZIPPOS Remote",
-        )
+    copy_whatsapp_widget = f"""if (!isOutgoingOnly)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          child: SizedBox(
+            width: double.infinity,
+            height: 36,
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color({ZIPPOS_ORANGE}),
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(6),
+                ),
+              ),
+              icon: const Icon(Icons.copy, size: 15),
+              label: const Text(
+                'Copiar ID + Senha',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+              ),
+              onPressed: () {{
+                final id = gFFI.serverModel.serverId.text.trim();
+                final pwd = gFFI.serverModel.serverPasswd.text.trim();
+                final msg = 'ZIPPOS Suporte\\nID: $id\\nSenha: $pwd';
+                Clipboard.setData(ClipboardData(text: msg));
+                showToast('ID e senha copiados para o WhatsApp!');
+              }},
+            ),
+          ),
+        ),"""
+
+    original = home_dart.read_text(encoding="utf-8", errors="ignore")
+    updated = original
+
+    # 1. Substitui loadLogo() pelo cabeçalho oficial ZIPPOS
+    logo_target = "      Align(\n        alignment: Alignment.center,\n        child: loadLogo(),\n      ),"
+    if logo_target in updated:
+        updated = updated.replace(logo_target, f"      {zippos_header_widget},", 1)
+    else:
+        print("[AVISO] Bloco loadLogo() não encontrado exatamente em desktop_home_page.dart")
+
+    # 2. Adiciona botão "Copiar ID + Senha" logo abaixo do buildPasswordBoard(context)
+    pwd_target = "      if (!isOutgoingOnly) buildPasswordBoard(context),"
+    if pwd_target in updated:
+        updated = updated.replace(pwd_target, f"{pwd_target}\n      {copy_whatsapp_widget}", 1)
+    else:
+        print("[AVISO] Bloco buildPasswordBoard() não encontrado exatamente em desktop_home_page.dart")
+
+    # 3. Substitui links rustdesk.com -> zippos.com.br
+    updated = updated.replace("https://rustdesk.com/download", "https://zippos.com.br")
+
+    if updated != original:
+        home_dart.write_text(updated, encoding="utf-8")
+        print(f"[OK] Cabeçalho ZIPPOS + botão Copiar ID/Senha injetados ({mode}): {home_dart}")
+    else:
+        print(f"[INFO] Nenhuma alteração aplicada em {home_dart}")
 
 
-def patch_windows_metadata(repo: Path) -> None:
-    """Atualiza metadados Windows (título, produto, fabricante)."""
+def patch_windows_metadata(repo: Path, app_name: str) -> None:
     rc_files = [
         repo / "flutter" / "windows" / "runner" / "Runner.rc",
         repo / "flutter" / "windows" / "runner" / "main.cpp",
@@ -159,37 +300,41 @@ def patch_windows_metadata(repo: Path) -> None:
         patch_file(
             p,
             [
-                (r'"RustDesk"', '"ZIPPOS Remote"'),
-                (r'L"RustDesk"', 'L"ZIPPOS Remote"'),
+                (r'"RustDesk"', f'"{app_name}"'),
+                (r'L"RustDesk"', f'L"{app_name}"'),
             ],
-            "Metadados Windows ZIPPOS Remote",
+            f"Metadados Windows ({app_name})",
         )
 
 
 def copy_brand_assets(repo: Path) -> None:
-    """Substitui ícones do RustDesk pelos ícones oficiais da ZIPPOS."""
     ico_src = ASSETS_DIR / "zippos-favicon.ico"
     svg_src = ASSETS_DIR / "zippos-icon.svg"
+    png_src = ASSETS_DIR / "zippos-white.png"
 
     if ico_src.exists():
-        ico_targets = [
+        for dst in [
             repo / "res" / "icon.ico",
             repo / "flutter" / "windows" / "runner" / "resources" / "app_icon.ico",
-        ]
-        for dst in ico_targets:
+        ]:
             if dst.parent.exists():
                 shutil.copy2(ico_src, dst)
                 print(f"[OK] Ícone .ico copiado para: {dst}")
 
     if svg_src.exists():
-        svg_targets = [
+        for dst in [
             repo / "res" / "icon.svg",
             repo / "flutter" / "assets" / "icon.svg",
-        ]
-        for dst in svg_targets:
+        ]:
             if dst.parent.exists():
                 shutil.copy2(svg_src, dst)
                 print(f"[OK] Ícone .svg copiado para: {dst}")
+
+    if png_src.exists():
+        dst = repo / "flutter" / "assets" / "zippos-white.png"
+        if dst.parent.exists():
+            shutil.copy2(png_src, dst)
+            print(f"[OK] Logo branca ZIPPOS copiada para: {dst}")
 
 
 def main() -> None:
@@ -198,21 +343,32 @@ def main() -> None:
     parser.add_argument("--server", default="5.196.121.26", help="IP/domínio do servidor hbbs/hbbr")
     parser.add_argument("--key", required=True, help="Conteúdo de id_ed25519.pub")
     parser.add_argument("--api", default="http://5.196.121.26:21114", help="URL pública da API RustDesk")
+    parser.add_argument(
+        "--mode",
+        choices=["tech", "client"],
+        default="tech",
+        help="tech = ZIPPOS Remote Técnico (completo); client = ZIPPOS Suporte Cliente (só entrada)",
+    )
     args = parser.parse_args()
 
     repo = Path(args.rustdesk_dir).resolve()
     if not repo.exists():
         raise SystemExit(f"[ERRO] Diretório não encontrado: {repo}")
 
+    app_name = "ZIPPOS Suporte" if args.mode == "client" else "ZIPPOS Remote"
+
     print("============================================================")
-    print("  Aplicando branding ZIPPOS Remote (White-Label Nível 3)")
+    print(f"  Aplicando branding {app_name} (mode={args.mode})")
     print("============================================================")
-    patch_server_config(repo, args.server.strip(), args.key.strip(), args.api.strip())
-    patch_flutter_theme(repo)
-    patch_windows_metadata(repo)
+    patch_server_config(repo, args.server.strip(), args.key.strip(), args.api.strip(), app_name)
+    if args.mode == "client":
+        patch_client_only_mode(repo)
+    patch_flutter_theme_and_links(repo, app_name)
+    patch_home_page_zippos_ui(repo, args.mode)
+    patch_windows_metadata(repo, app_name)
     copy_brand_assets(repo)
     print("============================================================")
-    print("  Patch ZIPPOS concluído! Pronto para compilar o cliente.")
+    print(f"  Patch {app_name} concluído com sucesso!")
     print("============================================================")
 
 

@@ -1,4 +1,4 @@
-name: Build ZIPPOS Remote (Windows x64)
+name: Build ZIPPOS Remote (Técnico + Cliente x64)
 
 on:
   workflow_dispatch:
@@ -90,18 +90,18 @@ jobs:
       target_version: Windows10
 
   build-for-windows-flutter:
-    name: ${{ matrix.job.target }}
+    name: ZIPPOS-${{ matrix.job.edition }} (Windows x64)
     needs: [build-RustDeskTempTopMostWindow, generate-bridge]
     runs-on: ${{ matrix.job.os }}
     env:
-      MSI_PLATFORM: ${{ matrix.job.arch == 'aarch64' && 'ARM64' || 'x64' }}
+      MSI_PLATFORM: x64
     strategy:
       fail-fast: false
       matrix:
         job:
-          # - { target: i686-pc-windows-msvc        , os: windows-2022                  }
-          # - { target: x86_64-pc-windows-gnu       , os: windows-2022                  }
           - {
+              edition: tech,
+              output-prefix: ZIPPOS-Remote-Tecnico,
               target: x86_64-pc-windows-msvc,
               os: windows-2022,
               arch: x86_64,
@@ -110,14 +110,14 @@ jobs:
               build-args: "--vram",
             }
           - {
-              target: aarch64-pc-windows-msvc,
-              os: windows-11-arm,
-              arch: aarch64,
-              flutter-arch: arm64,
-              vcpkg-triplet: arm64-windows-static,
-              # vram is x86/x64-only (NVENC needs CUDA, Intel MediaSDK needs __rdtsc);
-              # no NV/Intel/AMD hardware exists on Windows-on-ARM, so vram stays disabled here.
-              build-args: "",
+              edition: client,
+              output-prefix: ZIPPOS-Suporte-Cliente,
+              target: x86_64-pc-windows-msvc,
+              os: windows-2022,
+              arch: x86_64,
+              flutter-arch: x64,
+              vcpkg-triplet: x64-windows-static,
+              build-args: "--vram",
             }
     steps:
       - name: Export GitHub Actions cache environment variables
@@ -143,14 +143,19 @@ jobs:
           name: ${{ matrix.job.arch == 'aarch64' && 'bridge-artifact-flutter-3.44' || 'bridge-artifact' }}
           path: ./
 
-      - name: Apply ZIPPOS Remote White-Label Branding
+      - name: Apply ZIPPOS White-Label Branding (${{ matrix.job.edition }})
         env:
           RENDEZVOUS_SERVER: ${{ secrets.RENDEZVOUS_SERVER }}
           RS_PUB_KEY: ${{ secrets.RS_PUB_KEY }}
           API_SERVER: ${{ secrets.API_SERVER }}
         shell: pwsh
         run: |
-          python client-custom/apply-zippos-branding.py --rustdesk-dir . --server "$env:RENDEZVOUS_SERVER" --key "$env:RS_PUB_KEY" --api "$env:API_SERVER"
+          python client-custom/apply-zippos-branding.py `
+            --rustdesk-dir . `
+            --server "$env:RENDEZVOUS_SERVER" `
+            --key "$env:RS_PUB_KEY" `
+            --api "$env:API_SERVER" `
+            --mode "${{ matrix.job.edition }}"
 
       - name: Install LLVM and Clang
         uses: KyleMayes/install-llvm-action@ebc0426251bc40c7cd31162802432c68818ab8f0 # v2.0.9
@@ -394,7 +399,7 @@ jobs:
         if: env.UPLOAD_ARTIFACT == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: rustdesk-unsigned-windows-${{ matrix.job.arch }}
+          name: zippos-unsigned-${{ matrix.job.edition }}-${{ matrix.job.arch }}
           path: rustdesk
 
       - name: Sign rustdesk files
@@ -459,23 +464,23 @@ jobs:
           mkdir -p ./SignOutput
           mv ./target/release/rustdesk-portable-packer.exe ./SignOutput/rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}.exe
 
-      - name: Rename to ZIPPOS Remote Executable
+      - name: Rename to ZIPPOS Executable
         shell: pwsh
         run: |
-          Copy-Item "./SignOutput/rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}.exe" "./SignOutput/ZIPPOS-Remote-${{ env.VERSION }}-x64.exe" -Force
+          Copy-Item "./SignOutput/rustdesk-${{ env.VERSION }}-${{ matrix.job.arch }}.exe" "./SignOutput/${{ matrix.job.output-prefix }}-${{ env.VERSION }}-x64.exe" -Force
 
-      - name: Upload ZIPPOS Remote Windows x64 Artifact
+      - name: Upload ZIPPOS Artifact (${{ matrix.job.edition }})
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: ZIPPOS-Remote-Windows-x64
-          path: ./SignOutput/ZIPPOS-Remote-${{ env.VERSION }}-x64.exe
+          name: ${{ matrix.job.output-prefix }}-Windows-x64
+          path: ./SignOutput/${{ matrix.job.output-prefix }}-${{ env.VERSION }}-x64.exe
           if-no-files-found: error
 
-      - name: Publish ZIPPOS Remote Release
+      - name: Publish ZIPPOS Release (${{ matrix.job.edition }})
         uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
         with:
           prerelease: false
           tag_name: ${{ env.TAG_NAME }}
-          name: ZIPPOS Remote ${{ env.VERSION }} (Windows x64)
+          name: ZIPPOS Remote ${{ env.VERSION }} (Técnico + Cliente Windows x64)
           files: |
-            ./SignOutput/ZIPPOS-Remote-${{ env.VERSION }}-x64.exe
+            ./SignOutput/${{ matrix.job.output-prefix }}-${{ env.VERSION }}-x64.exe
