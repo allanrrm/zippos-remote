@@ -85,6 +85,22 @@ def patch_server_config(repo: Path, server: str, pub_key: str, api_url: str, app
         f"API Server padrão ({api_url}) e remoção do aviso de servidor público",
     )
 
+    # Compatibilidade com hbbs open-source + lejianwen/rustdesk-api:
+    # Quando o técnico está logado na API open-source (token != ""), o RustDesk 1.5.5
+    # tenta handshake Pro-only `secure_tcp` no hbbs (21116), dando timeout de 18s.
+    # A criptografia ponta a ponta (E2EE) da sessão remota continua intacta.
+    client_rs = repo / "src" / "client.rs"
+    patch_file(
+        client_rs,
+        [
+            (
+                r'let legacy_secure = !key\.is_empty\(\) && \(!token\.is_empty\(\) \|\| !switch_code\.is_empty\(\)\);',
+                'let legacy_secure = false;',
+            ),
+        ],
+        "Compatibilidade login API open-source + hbbs (evita Failed to secure tcp)",
+    )
+
 
 def patch_client_only_mode(repo: Path) -> None:
     """Ativa modo QuickSupport (incoming-only + sem configurações/conta) para o executável Cliente."""
