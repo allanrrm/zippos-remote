@@ -553,13 +553,14 @@ class _ZipposPresentationMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final activeRx = ZipposPresentationBus.activeFor(ffi.sessionId);
+    final sid = ffi.sessionId.toString();
+    final activeRx = ZipposPresentationBus.activeFor(sid);
     return Obx(() => _IconMenuButton(
           icon: const Icon(Icons.draw_outlined, size: 17, color: Colors.white),
           tooltip: activeRx.value
               ? 'Fechar Modo Apresentação'
               : 'Modo Apresentação (Desenhar na tela do cliente)',
-          onPressed: () => ZipposPresentationBus.toggle(ffi.sessionId),
+          onPressed: () => ZipposPresentationBus.toggle(sid),
           color: activeRx.value
               ? const Color(0xFFEF8123)
               : _ToolbarTheme.blueColor,
