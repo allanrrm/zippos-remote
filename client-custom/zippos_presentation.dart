@@ -11,6 +11,7 @@ import 'package:get/get.dart';
 
 import '../../common.dart';
 import '../../models/model.dart';
+import '../../models/platform_model.dart';
 
 enum ZipposWbTool {
   laser,
@@ -130,7 +131,7 @@ class _ZipposPresentationOverlayState extends State<ZipposPresentationOverlay> {
   @override
   void initState() {
     super.initState();
-    _activeRx = ZipposPresentationBus.activeFor(widget.ffi.sessionId);
+    _activeRx = ZipposPresentationBus.activeFor(widget.ffi.sessionId.toString());
     _laserTimer = Timer.periodic(const Duration(milliseconds: 50), (_) {
       if (!mounted || _laser.isEmpty) return;
       final now = DateTime.now();
@@ -143,7 +144,7 @@ class _ZipposPresentationOverlayState extends State<ZipposPresentationOverlay> {
   void dispose() {
     _laserTimer?.cancel();
     _sendClear();
-    ZipposPresentationBus.dispose(widget.ffi.sessionId);
+    ZipposPresentationBus.dispose(widget.ffi.sessionId.toString());
     super.dispose();
   }
 
