@@ -291,9 +291,40 @@ def patch_home_page_zippos_ui(repo: Path, mode: str) -> None:
         print("[AVISO] Bloco loadLogo() não encontrado exatamente em desktop_home_page.dart")
 
     # 2. Adiciona botão "Copiar ID + Senha" logo abaixo do buildPasswordBoard(context)
+    studio_btn_widget = ""
+    if mode == "tech":
+        studio_btn_widget = f"""
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
+        child: SizedBox(
+          width: double.infinity,
+          height: 34,
+          child: OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              backgroundColor: const Color({ZIPPOS_NAVY}),
+              foregroundColor: const Color({ZIPPOS_SKY}),
+              side: const BorderSide(color: Color({ZIPPOS_SKY}), width: 1),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(6),
+              ),
+            ),
+            icon: const Icon(Icons.movie_creation_outlined, size: 16),
+            label: const Text(
+              'ZIPPOS Video Studio',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+            onPressed: () {{
+              if (!launchZipposStudio([])) {{
+                showToast('ZIPPOS Video Studio não encontrado nesta máquina.');
+              }}
+            }},
+          ),
+        ),
+      ),"""
+
     pwd_target = "      if (!isOutgoingOnly) buildPasswordBoard(context),"
     if pwd_target in updated:
-        updated = updated.replace(pwd_target, f"{pwd_target}\n      {copy_whatsapp_widget}", 1)
+        updated = updated.replace(pwd_target, f"{pwd_target}\n      {copy_whatsapp_widget}{studio_btn_widget}", 1)
     else:
         print("[AVISO] Bloco buildPasswordBoard() não encontrado exatamente em desktop_home_page.dart")
 
@@ -305,6 +336,75 @@ def patch_home_page_zippos_ui(repo: Path, mode: str) -> None:
         print(f"[OK] Cabeçalho ZIPPOS + botão Copiar ID/Senha injetados ({mode}): {home_dart}")
     else:
         print(f"[INFO] Nenhuma alteração aplicada em {home_dart}")
+
+
+def patch_zippos_studio_integration(repo: Path) -> None:
+    """
+    Fase 2 (apenas modo Técnico):
+      1. Injeta helper `launchZipposStudio(args)` em flutter/lib/common.dart
+      2. Substitui o botão nativo de gravar sessão em remote_toolbar.dart pelo gravador
+         do ZIPPOS Video Studio (grava tela + voz local sem nunca vazar para o cliente).
+    """
+    common_dart = repo / "flutter" / "lib" / "common.dart"
+    if common_dart.exists():
+        txt = common_dart.read_text(encoding="utf-8", errors="ignore")
+        if "launchZipposStudio(" not in txt:
+            if "import 'dart:io' as dio;" not in txt:
+                txt = "import 'dart:io' as dio;\n" + txt
+            helper = """
+
+/// Localiza e aciona o ZIPPOS Video Studio nativo (gravação local com voz sem vazar no remoto).
+bool launchZipposStudio(List<String> args) {
+  try {
+    final exeDir = dio.File(dio.Platform.resolvedExecutable).parent.path;
+    final localApp = dio.Platform.environment['LOCALAPPDATA'] ?? '';
+    final progFiles = dio.Platform.environment['ProgramFiles'] ?? 'C:\\\\Program Files';
+    final candidates = <String>[
+      '$exeDir\\\\Studio\\\\ZIPPOS-Studio.exe',
+      '$exeDir\\\\ZIPPOS-Studio.exe',
+      '$progFiles\\\\ZIPPOS\\\\Studio\\\\ZIPPOS-Studio.exe',
+      '$progFiles\\\\ZIPPOS\\\\ZIPPOS-Studio.exe',
+      if (localApp.isNotEmpty) '$localApp\\\\ZIPPOS\\\\Studio\\\\ZIPPOS-Studio.exe',
+    ];
+    for (final c in candidates) {
+      if (dio.File(c).existsSync()) {
+        dio.Process.start(c, args, mode: dio.ProcessStartMode.detached);
+        return true;
+      }
+    }
+  } catch (_) {}
+  return false;
+}
+"""
+            txt = txt + helper
+            common_dart.write_text(txt, encoding="utf-8")
+            print(f"[OK] Helper launchZipposStudio() injetado em {common_dart}")
+
+    toolbar_dart = repo / "flutter" / "lib" / "desktop" / "widgets" / "remote_toolbar.dart"
+    if toolbar_dart.exists():
+        txt = toolbar_dart.read_text(encoding="utf-8", errors="ignore")
+        orig = txt
+        txt = txt.replace(
+            "      onPressed: () => recordingModel.toggle(),",
+            "      onPressed: () {\n"
+            "        if (!launchZipposStudio(['--toggle-record'])) {\n"
+            "          showToast('ZIPPOS Video Studio não encontrado. Instale o pacote completo do técnico.');\n"
+            "        }\n"
+            "      },",
+            1,
+        )
+        txt = txt.replace(
+            "      tooltip: recordingModel.start\n"
+            "          ? 'Stop session recording'\n"
+            "          : 'Start session recording',",
+            "      tooltip: 'Gravar Tela + Voz (ZIPPOS Studio · F9)',",
+            1,
+        )
+        if txt != orig:
+            toolbar_dart.write_text(txt, encoding="utf-8")
+            print(f"[OK] Botão Gravar da sessão remota trocado pelo ZIPPOS Studio em {toolbar_dart}")
+        else:
+            print(f"[AVISO] Trecho _RecordMenu não encontrado exatamente em {toolbar_dart}")
 
 
 def patch_windows_metadata(repo: Path, app_name: str) -> None:
@@ -381,6 +481,8 @@ def main() -> None:
         patch_client_only_mode(repo)
     patch_flutter_theme_and_links(repo, app_name)
     patch_home_page_zippos_ui(repo, args.mode)
+    if args.mode == "tech":
+        patch_zippos_studio_integration(repo)
     patch_windows_metadata(repo, app_name)
     copy_brand_assets(repo)
     print("============================================================")
