@@ -407,6 +407,194 @@ bool launchZipposStudio(List<String> args) {
             print(f"[AVISO] Trecho _RecordMenu não encontrado exatamente em {toolbar_dart}")
 
 
+def patch_zippos_whiteboard_and_toolbar(repo: Path, mode: str) -> None:
+    """
+    1. Instala o overlay nativo Win32 click-through (`src/zippos_wb.rs`) em ambos os perfis
+       (Técnico e Cliente), interceptando mensagens `__ZIPPOS_WB__:` em `connection.rs`
+       sem nunca abrir chat no PDV do cliente.
+    2. Atualiza as cores da barra flutuante (`remote_toolbar.dart`) para paleta harmoniosa ZIPPOS
+       (#1A334A + hover laranja #EF8123 + ícones da abinha em Sky #69BEEA).
+    3. No modo `tech`, adiciona o botão e o widget completo do Modo Apresentação (10 ferramentas).
+    """
+    src_dir = Path(__file__).parent
+
+    # --- A) Lado Rust (Cliente + Técnico) ---
+    wb_rs_src = src_dir / "zippos_wb.rs"
+    wb_rs_dst = repo / "src" / "zippos_wb.rs"
+    if wb_rs_src.exists():
+        shutil.copy2(wb_rs_src, wb_rs_dst)
+        print(f"[OK] Módulo Win32 Whiteboard copiado para: {wb_rs_dst}")
+
+    lib_rs = repo / "src" / "lib.rs"
+    if lib_rs.exists():
+        txt = lib_rs.read_text(encoding="utf-8", errors="ignore")
+        if "mod zippos_wb;" not in txt:
+            txt = txt + "\n#[cfg(windows)]\npub mod zippos_wb;\n"
+            lib_rs.write_text(txt, encoding="utf-8")
+            print(f"[OK] pub mod zippos_wb registrado em {lib_rs}")
+
+    conn_rs = repo / "src" / "server" / "connection.rs"
+    if conn_rs.exists():
+        txt = conn_rs.read_text(encoding="utf-8", errors="ignore")
+        orig = txt
+        chat_target = "                    Some(misc::Union::ChatMessage(c)) => {\n                        self.send_to_cm(ipc::Data::ChatMessage { text: c.text });"
+        chat_repl = (
+            "                    Some(misc::Union::ChatMessage(c)) => {\n"
+            "                        if let Some(wb_json) = c.text.strip_prefix(\"__ZIPPOS_WB__:\") {\n"
+            "                            #[cfg(windows)]\n"
+            "                            crate::zippos_wb::handle_wb_command(wb_json);\n"
+            "                        } else {\n"
+            "                            self.send_to_cm(ipc::Data::ChatMessage { text: c.text });\n"
+            "                            self.chat_unanswered = true;\n"
+            "                            self.update_auto_disconnect_timer();\n"
+            "                        }\n"
+            "                    }\n"
+            "                    #[allow(unreachable_patterns)]\n"
+            "                    Some(misc::Union::ChatMessage(_)) => {"
+        )
+        # Substituição ainda mais limpa preservando as 3 linhas originais dentro do else:
+        full_chat_target = (
+            "                    Some(misc::Union::ChatMessage(c)) => {\n"
+            "                        self.send_to_cm(ipc::Data::ChatMessage { text: c.text });\n"
+            "                        self.chat_unanswered = true;\n"
+            "                        self.update_auto_disconnect_timer();\n"
+            "                    }"
+        )
+        full_chat_repl = (
+            "                    Some(misc::Union::ChatMessage(c)) => {\n"
+            "                        if let Some(wb_json) = c.text.strip_prefix(\"__ZIPPOS_WB__:\") {\n"
+            "                            #[cfg(windows)]\n"
+            "                            crate::zippos_wb::handle_wb_command(wb_json);\n"
+            "                        } else {\n"
+            "                            self.send_to_cm(ipc::Data::ChatMessage { text: c.text });\n"
+            "                            self.chat_unanswered = true;\n"
+            "                            self.update_auto_disconnect_timer();\n"
+            "                        }\n"
+            "                    }"
+        )
+        if full_chat_target in txt:
+            txt = txt.replace(full_chat_target, full_chat_repl, 1)
+        else:
+            print("[AVISO] Bloco ChatMessage não encontrado exatamente em connection.rs")
+
+        close_target = "        #[cfg(windows)]\n        self.privacy_preparation.take();"
+        close_repl = (
+            "        #[cfg(windows)]\n"
+            "        self.privacy_preparation.take();\n"
+            "        #[cfg(windows)]\n"
+            "        crate::zippos_wb::clear_all();"
+        )
+        if close_target in txt:
+            txt = txt.replace(close_target, close_repl, 1)
+
+        if txt != orig:
+            conn_rs.write_text(txt, encoding="utf-8")
+            print(f"[OK] Interceptador __ZIPPOS_WB__ injetado em {conn_rs}")
+
+    # --- B) Paleta harmoniosa da barra flutuante + Modo Apresentação (Flutter) ---
+    toolbar_dart = repo / "flutter" / "lib" / "desktop" / "widgets" / "remote_toolbar.dart"
+    if toolbar_dart.exists():
+        txt = toolbar_dart.read_text(encoding="utf-8", errors="ignore")
+        orig = txt
+
+        # 1. Paleta harmoniosa ZIPPOS nos botões da barra
+        txt = txt.replace(
+            "  static const Color blueColor = MyTheme.button;\n  static const Color hoverBlueColor = MyTheme.accent;",
+            "  static const Color blueColor = Color(0xFF1A334A);\n  static const Color hoverBlueColor = Color(0xFFEF8123);",
+            1,
+        )
+        txt = txt.replace(
+            "  static Color inactiveColor = Colors.grey[800]!;\n  static Color hoverInactiveColor = Colors.grey[850]!;",
+            "  static Color inactiveColor = const Color(0xFF132638);\n  static Color hoverInactiveColor = const Color(0xFFEF8123);",
+            1,
+        )
+
+        # 2. Cor visível (ZIPPOS Sky #69BEEA) para os ícones da abinha inferior (recolher / fullscreen / minimizar)
+        txt = txt.replace(
+            "                  _toolbarCollapseIcon(widget.edge.value, collapse.isTrue),\n                  size: iconSize,\n                ),",
+            "                  _toolbarCollapseIcon(widget.edge.value, collapse.isTrue),\n                  size: iconSize,\n                  color: const Color(0xFF69BEEA),\n                ),",
+            1,
+        )
+        txt = txt.replace(
+            "                  isFullscreen.isTrue\n                      ? Icons.fullscreen_exit\n                      : Icons.fullscreen,\n                  size: iconSize,\n                ),",
+            "                  isFullscreen.isTrue\n                      ? Icons.fullscreen_exit\n                      : Icons.fullscreen,\n                  size: iconSize,\n                  color: const Color(0xFF69BEEA),\n                ),",
+            1,
+        )
+        txt = txt.replace(
+            "                      Icons.remove,\n                      size: iconSize,\n                    ),",
+            "                      Icons.remove,\n                      size: iconSize,\n                      color: const Color(0xFF69BEEA),\n                    ),",
+            1,
+        )
+
+        # 3. Botão Modo Apresentação no modo Técnico
+        if mode == "tech":
+            wb_dart_src = src_dir / "zippos_presentation.dart"
+            wb_dart_dst = repo / "flutter" / "lib" / "desktop" / "widgets" / "zippos_presentation.dart"
+            if wb_dart_src.exists():
+                shutil.copy2(wb_dart_src, wb_dart_dst)
+                print(f"[OK] Widget Modo Apresentação copiado para: {wb_dart_dst}")
+
+            if "zippos_presentation.dart" not in txt:
+                txt = "import './zippos_presentation.dart';\n" + txt
+
+            rec_insert_target = "    if (!isWeb) toolbarItems.add(_RecordMenu());"
+            if rec_insert_target in txt:
+                txt = txt.replace(
+                    rec_insert_target,
+                    "    if (!isWeb) toolbarItems.add(_ZipposPresentationMenu(ffi: widget.ffi));\n" + rec_insert_target,
+                    1,
+                )
+
+            pres_menu_class = """
+
+class _ZipposPresentationMenu extends StatelessWidget {
+  final FFI ffi;
+  const _ZipposPresentationMenu({Key? key, required this.ffi}) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final activeRx = ZipposPresentationBus.activeFor(ffi.sessionId);
+    return Obx(() => _IconMenuButton(
+          icon: const Icon(Icons.draw_outlined, size: 17, color: Colors.white),
+          tooltip: activeRx.value
+              ? 'Fechar Modo Apresentação'
+              : 'Modo Apresentação (Desenhar na tela do cliente)',
+          onPressed: () => ZipposPresentationBus.toggle(ffi.sessionId),
+          color: activeRx.value
+              ? const Color(0xFFEF8123)
+              : _ToolbarTheme.blueColor,
+          hoverColor: _ToolbarTheme.hoverBlueColor,
+        ));
+  }
+}
+"""
+            if "class _ZipposPresentationMenu" not in txt:
+                txt = txt + pres_menu_class
+
+        if txt != orig:
+            toolbar_dart.write_text(txt, encoding="utf-8")
+            print(f"[OK] Paleta ZIPPOS + botão Modo Apresentação aplicados em {toolbar_dart}")
+
+    # 4. Monta o ZipposPresentationOverlay dentro do Stack em remote_page.dart (modo Técnico)
+    if mode == "tech":
+        remote_page = repo / "flutter" / "lib" / "desktop" / "pages" / "remote_page.dart"
+        if remote_page.exists():
+            txt = remote_page.read_text(encoding="utf-8", errors="ignore")
+            orig = txt
+            if "zippos_presentation.dart" not in txt:
+                txt = "import '../widgets/zippos_presentation.dart';\n" + txt
+            overlay_target = "              Obx(() => _ffi.inputModel.relativeMouseMode.value"
+            if overlay_target in txt and "ZipposPresentationOverlay(" not in txt:
+                txt = txt.replace(
+                    overlay_target,
+                    "              ZipposPresentationOverlay(ffi: _ffi),\n" + overlay_target,
+                    1,
+                )
+            if txt != orig:
+                remote_page.write_text(txt, encoding="utf-8")
+                print(f"[OK] ZipposPresentationOverlay montado em {remote_page}")
+
+
 def patch_windows_metadata(repo: Path, app_name: str) -> None:
     rc_files = [
         repo / "flutter" / "windows" / "runner" / "Runner.rc",
@@ -483,6 +671,7 @@ def main() -> None:
     patch_home_page_zippos_ui(repo, args.mode)
     if args.mode == "tech":
         patch_zippos_studio_integration(repo)
+    patch_zippos_whiteboard_and_toolbar(repo, args.mode)
     patch_windows_metadata(repo, app_name)
     copy_brand_assets(repo)
     print("============================================================")
