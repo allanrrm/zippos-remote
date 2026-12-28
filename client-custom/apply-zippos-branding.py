@@ -554,18 +554,28 @@ class _ZipposPresentationMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final sid = ffi.sessionId.toString();
-    final activeRx = ZipposPresentationBus.activeFor(sid);
-    return Obx(() => _IconMenuButton(
-          icon: const Icon(Icons.draw_outlined, size: 17, color: Colors.white),
-          tooltip: activeRx.value
-              ? 'Fechar Modo Apresentação'
-              : 'Modo Apresentação (Desenhar na tela do cliente)',
-          onPressed: () => ZipposPresentationBus.toggle(sid),
-          color: activeRx.value
-              ? const Color(0xFFEF8123)
-              : _ToolbarTheme.blueColor,
-          hoverColor: _ToolbarTheme.hoverBlueColor,
-        ));
+    return Obx(() {
+      final activeRx = ZipposPresentationBus.activeFor(sid);
+      return _IconMenuButton(
+        icon: SizedBox(
+          width: _ToolbarTheme.buttonSize,
+          height: _ToolbarTheme.buttonSize,
+          child: const Center(
+            child: Icon(Icons.draw_outlined, size: 20, color: Colors.white),
+          ),
+        ),
+        tooltip: activeRx.value
+            ? 'Fechar Modo Apresentação'
+            : 'Modo Apresentação (Desenhar na tela do cliente)',
+        onPressed: () {
+          activeRx.value = !activeRx.value;
+        },
+        color: activeRx.value
+            ? const Color(0xFFEF8123)
+            : _ToolbarTheme.blueColor,
+        hoverColor: _ToolbarTheme.hoverBlueColor,
+      );
+    });
   }
 }
 """
@@ -620,6 +630,7 @@ def copy_brand_assets(repo: Path) -> None:
     if ico_src.exists():
         for dst in [
             repo / "res" / "icon.ico",
+            repo / "res" / "tray-icon.ico",
             repo / "flutter" / "windows" / "runner" / "resources" / "app_icon.ico",
         ]:
             if dst.parent.exists():
