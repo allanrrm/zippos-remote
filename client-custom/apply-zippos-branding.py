@@ -588,7 +588,7 @@ class _ZipposPresentationMenu extends StatelessWidget {
             if overlay_target in txt and "ZipposPresentationOverlay(" not in txt:
                 txt = txt.replace(
                     overlay_target,
-                    "              ZipposPresentationOverlay(ffi: _ffi),\n" + overlay_target,
+                    "              Positioned.fill(child: ZipposPresentationOverlay(ffi: _ffi)),\n" + overlay_target,
                     1,
                 )
             if txt != orig:
