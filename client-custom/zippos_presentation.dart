@@ -89,8 +89,9 @@ class ZipposPresentationBus {
     rx.value = !rx.value;
   }
 
-  static void dispose(String sessionId) {
-    _activeMap.remove(sessionId);
+  static void reset(String sessionId) {
+    final rx = _activeMap[sessionId];
+    if (rx != null) rx.value = false;
   }
 }
 
@@ -144,7 +145,7 @@ class _ZipposPresentationOverlayState extends State<ZipposPresentationOverlay> {
   void dispose() {
     _laserTimer?.cancel();
     _sendClear();
-    ZipposPresentationBus.dispose(widget.ffi.sessionId.toString());
+    ZipposPresentationBus.reset(widget.ffi.sessionId.toString());
     super.dispose();
   }
 
@@ -253,7 +254,8 @@ class _ZipposPresentationOverlayState extends State<ZipposPresentationOverlay> {
   @override
   Widget build(BuildContext context) {
     return Obx(() {
-      if (!_activeRx.value) {
+      final activeRx = ZipposPresentationBus.activeFor(widget.ffi.sessionId.toString());
+      if (!activeRx.value) {
         return const IgnorePointer(ignoring: true, child: SizedBox.shrink());
       }
 
