@@ -253,16 +253,17 @@ class _ZipposPresentationOverlayState extends State<ZipposPresentationOverlay> {
   @override
   Widget build(BuildContext context) {
     return Obx(() {
-      if (!_activeRx.value) return const SizedBox.shrink();
+      if (!_activeRx.value) {
+        return const IgnorePointer(ignoring: true, child: SizedBox.shrink());
+      }
 
-      return Positioned.fill(
-        child: CallbackShortcuts(
-          bindings: {
-            const SingleActivator(LogicalKeyboardKey.escape): _sendClear,
-            const SingleActivator(LogicalKeyboardKey.keyZ, control: true): _sendUndo,
-          },
-          child: Stack(
-            children: [
+      return CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.escape): _sendClear,
+          const SingleActivator(LogicalKeyboardKey.keyZ, control: true): _sendUndo,
+        },
+        child: Stack(
+          children: [
               // 1. Camada de Desenho (quando _passThrough == true, deixa clicar normalmente no PDV!)
               Positioned.fill(
                 child: IgnorePointer(
@@ -414,8 +415,7 @@ class _ZipposPresentationOverlayState extends State<ZipposPresentationOverlay> {
                   ),
                 ),
               ),
-            ],
-          ),
+          ],
         ),
       );
     });
