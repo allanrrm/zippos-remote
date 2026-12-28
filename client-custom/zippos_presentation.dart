@@ -181,9 +181,23 @@ class _ZipposPresentationOverlayState extends State<ZipposPresentationOverlay> {
     if (mounted) setState(() {});
   }
 
+  Rect _videoRect(Size sz) {
+    try {
+      final cm = widget.ffi.canvasModel;
+      final dw = cm.getDisplayWidth().toDouble();
+      final dh = cm.getDisplayHeight().toDouble();
+      final sc = cm.scale;
+      if (dw > 0 && dh > 0 && sc > 0) {
+        return Rect.fromLTWH(cm.x, cm.y, dw * sc, dh * sc);
+      }
+    } catch (_) {}
+    return Offset.zero & sz;
+  }
+
   Offset _toNorm(Offset local, Size sz) {
-    final nx = (local.dx / math.max(1.0, sz.width)).clamp(0.0, 1.0);
-    final ny = (local.dy / math.max(1.0, sz.height)).clamp(0.0, 1.0);
+    final vr = _videoRect(sz);
+    final nx = ((local.dx - vr.left) / math.max(1.0, vr.width)).clamp(0.0, 1.0);
+    final ny = ((local.dy - vr.top) / math.max(1.0, vr.height)).clamp(0.0, 1.0);
     return Offset(nx, ny);
   }
 
@@ -352,9 +366,8 @@ class _ZipposPresentationOverlayState extends State<ZipposPresentationOverlay> {
                           },
                           child: CustomPaint(
                             painter: _ZipposWbPainter(
-                              items: _items,
+                              videoRect: _videoRect(sz),
                               draft: _draft,
-                              laser: _laser,
                             ),
                           ),
                         ),
@@ -524,22 +537,27 @@ class _ZipposPresentationOverlayState extends State<ZipposPresentationOverlay> {
 }
 
 class _ZipposWbPainter extends CustomPainter {
-  final List<ZipposWbItem> items;
+  final Rect videoRect;
   final ZipposWbItem? draft;
-  final List<_LaserSample> laser;
 
-  _ZipposWbPainter({required this.items, required this.draft, required this.laser});
+  _ZipposWbPainter({required this.videoRect, required this.draft});
 
   @override
   void paint(Canvas canvas, Size size) {
-    final all = [...items, if (draft != null) draft!];
-    for (final it in all) {
-      if (it.kind == 'spotlight') _drawSpotlight(canvas, size, it);
+    // Desenha localmente APENAS o rascunho enquanto arrasta o mouse.
+    // Os itens confirmados e o laser ja sao renderizados ao vivo na tela do cliente
+    // e voltam pelo stream de video (evita duplicacao!).
+    final it = draft;
+    if (it == null) return;
+    canvas.save();
+    canvas.translate(videoRect.left, videoRect.top);
+    final sz = videoRect.size;
+    if (it.kind == 'spotlight') {
+      _drawSpotlight(canvas, sz, it);
+    } else {
+      _drawItem(canvas, sz, it);
     }
-    for (final it in all) {
-      if (it.kind != 'spotlight') _drawItem(canvas, size, it);
-    }
-    _drawLaser(canvas, size);
+    canvas.restore();
   }
 
   void _drawSpotlight(Canvas canvas, Size sz, ZipposWbItem it) {
@@ -655,33 +673,6 @@ class _ZipposWbPainter extends CustomPainter {
       textDirection: TextDirection.ltr,
     )..layout();
     tp.paint(canvas, Offset(center.dx - tp.width / 2, center.dy - tp.height / 2));
-  }
-
-  void _drawLaser(Canvas canvas, Size sz) {
-    final now = DateTime.now();
-    for (int i = 1; i < laser.length; i++) {
-      final age = now.difference(laser[i].at).inMilliseconds / 1500.0;
-      final fade = (1.0 - age).clamp(0.0, 1.0);
-      if (fade <= 0.02) continue;
-      final c = Color(0xFF000000 | laser[i].color).withOpacity(fade * 0.85);
-      canvas.drawLine(
-        Offset(laser[i - 1].norm.dx * sz.width, laser[i - 1].norm.dy * sz.height),
-        Offset(laser[i].norm.dx * sz.width, laser[i].norm.dy * sz.height),
-        Paint()..color = c..strokeWidth = 6.0 * fade..strokeCap = StrokeCap.round,
-      );
-    }
-    if (laser.isNotEmpty) {
-      final last = laser.last;
-      final age = now.difference(last.at).inMilliseconds / 1500.0;
-      final fade = (1.0 - age).clamp(0.0, 1.0);
-      if (fade > 0.02) {
-        final pos = Offset(last.norm.dx * sz.width, last.norm.dy * sz.height);
-        final c = Color(0xFF000000 | last.color);
-        canvas.drawCircle(pos, 12, Paint()..color = c.withOpacity(fade * 0.35));
-        canvas.drawCircle(pos, 6, Paint()..color = Colors.white.withOpacity(fade));
-        canvas.drawCircle(pos, 4, Paint()..color = c.withOpacity(fade));
-      }
-    }
   }
 
   @override
